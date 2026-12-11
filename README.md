@@ -5,7 +5,8 @@
 - 오른쪽 Command를 **단독으로 눌렀다 떼면** 한국어 ↔ 영어(ABC) 전환
 - 오른쪽 Cmd+C 같은 조합은 원래대로 Command로 동작
 - 메뉴막대 아이콘이 현재 입력 상태(`KO` / `EN`)를 표시
-- 메뉴: 한영 전환 / 로그인 시 자동 실행 / 종료
+- 메뉴: 한영 전환 / 로그인 시 자동 실행 / 업데이트 확인 / 종료
+- 자동 업데이트: 실행 시와 하루 한 번 GitHub Releases를 확인해, 새 버전이 있으면 메뉴 맨 위에 `업데이트 설치` 표시
 
 macOS 13 이상, Apple Silicon · Intel 지원.
 
@@ -23,8 +24,22 @@ macOS 13 이상, Apple Silicon · Intel 지원.
 Xcode 없이 Command Line Tools만으로 빌드할 수 있습니다.
 
 ```bash
-scripts/build.sh --install   # build/MacIme.app 생성 후 ~/Applications 에 설치
-scripts/make-dmg.sh          # build/MacIme.dmg 생성
+scripts/create-signing-cert.sh   # 최초 1회: 키체인에 자체 서명 인증서 생성
+scripts/build.sh --install       # build/MacIme.app 생성 후 /Applications 에 설치
+scripts/make-dmg.sh              # build/MacIme.dmg 생성
 ```
 
 Xcode가 있다면 `MacIme.xcodeproj`를 열어 실행해도 됩니다.
+
+### 서명과 권한
+
+항상 같은 자체 서명 인증서(`MacIme Self-Signed`)로 서명해야 합니다.
+macOS는 이 인증서로 앱을 식별하므로, 업데이트해도 입력 모니터링 권한이 유지됩니다.
+자동 업데이트도 새 앱이 같은 인증서로 서명된 경우에만 설치합니다.
+인증서는 키체인에서 내보내(.p12) 백업해 두세요. 잃어버리면 새 인증서로 서명한 버전은 자동 업데이트가 거부됩니다.
+
+### 배포
+
+```bash
+scripts/release.sh 1.2   # VERSION 갱신 → DMG 빌드 → 커밋·태그·푸시 → GitHub Release 생성
+```

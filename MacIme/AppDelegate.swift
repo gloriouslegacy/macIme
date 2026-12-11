@@ -4,8 +4,12 @@ import AppKit
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let inputSources = InputSourceManager()
     private let monitor = RightCommandMonitor()
+    private let updater = Updater()
     private var statusItem: NSStatusItem!
     private var loginItemMenuItem: NSMenuItem!
+    private var installUpdateMenuItem: NSMenuItem!
+    private var installUpdateSeparator: NSMenuItem!
+    private var checkUpdateMenuItem: NSMenuItem!
     private var permissionTimer: Timer?
 
     private let loginItemConfiguredKey = "loginItemConfigured"
@@ -26,6 +30,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         monitor.onTap = { [weak self] in self?.toggleInputSource() }
         startMonitoring()
         configureLoginItemOnFirstLaunch()
+
+        updater.onChange = { [weak self] in self?.updateUpdateMenuItems() }
+        updater.startAutomaticChecks()
     }
 
     // MARK: - 메뉴막대
@@ -35,6 +42,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         let menu = NSMenu()
         menu.delegate = self
+
+        installUpdateMenuItem = NSMenuItem(title: "", action: #selector(installUpdate), keyEquivalent: "")
+        installUpdateMenuItem.target = self
+        menu.addItem(installUpdateMenuItem)
+        installUpdateSeparator = .separator()
+        menu.addItem(installUpdateSeparator)
 
         let toggleItem = NSMenuItem(title: "한영 전환", action: #selector(toggleFromMenu), keyEquivalent: "")
         toggleItem.target = self
@@ -46,12 +59,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         loginItemMenuItem.target = self
         menu.addItem(loginItemMenuItem)
 
+        checkUpdateMenuItem = NSMenuItem(title: "업데이트 확인 (현재 v\(Updater.currentVersion))", action: #selector(checkForUpdates), keyEquivalent: "")
+        checkUpdateMenuItem.target = self
+        menu.addItem(checkUpdateMenuItem)
+
         menu.addItem(.separator())
 
         let quitItem = NSMenuItem(title: "종료", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         menu.addItem(quitItem)
 
         statusItem.menu = menu
+        updateUpdateMenuItems()
+    }
+
+    /// 새 버전이 있을 때만 메뉴 맨 위에 '업데이트 설치' 항목을 보인다
+    private func updateUpdateMenuItems() {
+        let release = updater.available
+        installUpdateMenuItem.isHidden = release == nil
+        installUpdateSeparator.isHidden = release == nil
+        installUpdateMenuItem.isEnabled = !updater.isInstalling
+        if let release {
+            installUpdateMenuItem.title = updater.isInstalling
+                ? "업데이트 설치 중… (v\(release.version))"
+                : "업데이트 설치 (v\(release.version))"
+        }
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -94,6 +125,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
             }
         }
+    }
+
+    // MARK: - 업데이트
+
+    @objc private func checkForUpdates() {
+        Task {
+            do {
+                if let release = try await updater.check() {
+                    showAlert("새 버전 v\(release.version)이 있습니다.", "메뉴의 '업데이트 설치'를 눌러 설치하세요.")
+                } else {
+                    showAlert("최신 버전입니다.", "현재 버전: v\(Updater.currentVersion)")
+                }
+            } catch {
+                showAlert("업데이트를 확인하지 못했습니다.", error.localizedDescription)
+            }
+        }
+    }
+
+    @objc private func installUpdate() {
+        Task {
+            do {
+                try await updater.install()
+            } catch {
+                showAlert("업데이트를 설치하지 못했습니다.", error.localizedDescription)
+            }
+        }
+    }
+
+    private func showAlert(_ message: String, _ info: String) {
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = message
+        alert.informativeText = info
+        alert.runModal()
     }
 
     // MARK: - 로그인 항목
