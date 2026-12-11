@@ -96,6 +96,8 @@ final class Updater {
         // 3. 같은 인증서로 서명됐는지 확인 → 교체 → 재실행
         try Self.verifySameSigner(staged)
         _ = try fm.replaceItemAt(appURL, withItemAt: staged)
+        // relaunch 가 앱을 종료시켜 defer 가 실행되지 않으므로 여기서 정리
+        try? fm.removeItem(at: work)
         relaunch(appURL)
     }
 
