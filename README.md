@@ -18,6 +18,8 @@ macOS 13 이상, Apple Silicon · Intel 지원.
    xattr -dr com.apple.quarantine /Applications/MacIme.app
    ```
 3. **시스템 설정 → 개인정보 보호 및 보안 → 입력 모니터링**에서 MacIme을 켭니다.
+4. 같은 화면의 **손쉬운 사용**에서도 MacIme을 켭니다. 시스템 한영 단축키(Ctrl+Space)를 대신 눌러 전환하는 데 쓰며, 끄면 일부 앱에서 전환이 바로 반영되지 않을 수 있습니다.
+   권한을 켠 뒤 MacIme을 종료하고 다시 실행해야 적용됩니다. 시스템 설정의 키보드 단축키에서 `이전 입력 소스 선택`도 켜져 있어야 합니다.
 
 ## 빌드
 

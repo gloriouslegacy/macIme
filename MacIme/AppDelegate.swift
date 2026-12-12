@@ -111,7 +111,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: - 입력 모니터링 권한 / 키 감지
 
     private func startMonitoring() {
-        if RightCommandMonitor.hasPermission, monitor.start() { return }
+        if RightCommandMonitor.hasPermission, monitor.start() {
+            requestShortcutPermissionOnce()
+            return
+        }
 
         // 시스템 권한 요청 창을 띄우고, 허용될 때까지 주기적으로 다시 시도
         RightCommandMonitor.requestPermission()
@@ -122,9 +125,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 if RightCommandMonitor.hasPermission, self.monitor.start() {
                     timer.invalidate()
                     self.permissionTimer = nil
+                    self.requestShortcutPermissionOnce()
                 }
             }
         }
+    }
+
+    /// 시스템 단축키를 보내는 데 필요한 '손쉬운 사용' 권한을 한 번만 요청한다.
+    /// 거부하면 입력 소스를 직접 선택하는 방식으로 동작한다.
+    private func requestShortcutPermissionOnce() {
+        let key = "shortcutPermissionRequested"
+        guard !SystemShortcut.hasPermission, !UserDefaults.standard.bool(forKey: key) else { return }
+        UserDefaults.standard.set(true, forKey: key)
+        SystemShortcut.requestPermission()
     }
 
     // MARK: - 업데이트

@@ -1,5 +1,6 @@
+import AppKit
 import Carbon
-import Foundation
+import os
 
 enum InputLanguage {
     case korean
@@ -12,6 +13,11 @@ final class InputSourceManager {
     /// 입력 소스가 (어떤 방법으로든) 바뀌면 시스템이 보내는 분산 알림
     static let changedNotification = Notification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String)
 
+    private static let koreanInputMethodID = "com.apple.inputmethod.Korean"
+    private let logger = Logger(subsystem: "com.local.MacIme", category: "InputSource")
+    /// 전환할 때마다 증가. 예약된 재시도가 그 사이의 새 전환을 덮어쓰지 않게 한다
+    private var toggleCount = 0
+
     var currentLanguage: InputLanguage {
         guard let source = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue() else { return .english }
         return Self.isKorean(source) ? .korean : .english
@@ -20,9 +26,71 @@ final class InputSourceManager {
     /// 전환에 성공하면 true
     @discardableResult
     func toggle() -> Bool {
-        let target = currentLanguage == .korean ? englishSource() : koreanSource()
-        guard let target else { return false }
-        return TISSelectInputSource(target) == noErr
+        let previous = currentLanguage
+        guard let target = previous == .korean ? englishSource() : koreanSource() else { return false }
+        toggleCount += 1
+
+        if SystemShortcut.postPreviousInputSource() {
+            selectIfUnchanged(target, from: previous, toggle: toggleCount)
+            return true
+        }
+        logger.notice("Shortcut unavailable; selecting directly")
+        return select(target)
+    }
+
+    /// 시스템 단축키를 보냈는데도 언어가 그대로면 직접 선택한다.
+    /// 너무 일찍 확인하면 뒤늦게 적용된 단축키가 직접 선택한 것을 다시 뒤집으므로 넉넉히 기다린다.
+    private func selectIfUnchanged(_ target: TISInputSource, from previous: InputLanguage, toggle: Int) {
+        Task {
+            let start = ContinuousClock.now
+            while ContinuousClock.now - start < .seconds(1) {
+                try? await Task.sleep(nanoseconds: 10_000_000)
+                guard toggle == toggleCount else {
+                    logger.notice("Toggle superseded before the shortcut took effect")
+                    return
+                }
+                if currentLanguage != previous {
+                    logger.notice("Switched by system shortcut in \(String(describing: ContinuousClock.now - start), privacy: .public)")
+                    return
+                }
+            }
+            logger.notice("System shortcut did not switch within 1s; selecting directly")
+            _ = select(target)
+        }
+    }
+
+    /// TIS API 로 직접 선택. 앞에 있는 앱이 반응하지 않을 때가 있어 시스템 단축키를 못 쓸 때만 사용한다
+    private func select(_ target: TISInputSource) -> Bool {
+        guard TISSelectInputSource(target) == noErr else { return false }
+        if Self.id(target)?.hasPrefix(Self.koreanInputMethodID) == true {
+            ensureKoreanInputMethodStarted(toggle: toggleCount, attemptsLeft: 2)
+        }
+        return true
+    }
+
+    // MARK: - 부팅 후 첫 전환 보정
+
+    /// 부팅 후 첫 한국어 전환은 시스템 선택만 바뀌고 앞에 있는 앱에는 전달되지 않을 때가 있다.
+    /// 이때는 한국어 입력기 프로세스가 뜨지 않으므로, 잠시 뒤에도 없으면 영어로 되돌렸다가 다시 선택한다.
+    /// 입력기가 한 번 뜬 뒤에는 아무 일도 하지 않는다.
+    private func ensureKoreanInputMethodStarted(toggle: Int, attemptsLeft: Int) {
+        guard attemptsLeft > 0, !isKoreanInputMethodRunning else { return }
+        Task {
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            guard toggle == toggleCount, currentLanguage == .korean, !isKoreanInputMethodRunning,
+                  let english = englishSource(), let korean = koreanSource() else { return }
+
+            logger.notice("Korean input method not running after switch; reselecting (attempts left: \(attemptsLeft))")
+            TISSelectInputSource(english)
+            try? await Task.sleep(nanoseconds: 50_000_000)
+            guard toggle == toggleCount else { return }
+            TISSelectInputSource(korean)
+            ensureKoreanInputMethodStarted(toggle: toggle, attemptsLeft: attemptsLeft - 1)
+        }
+    }
+
+    private var isKoreanInputMethodRunning: Bool {
+        !NSRunningApplication.runningApplications(withBundleIdentifier: Self.koreanInputMethodID).isEmpty
     }
 
     // MARK: - 입력 소스 찾기
@@ -39,7 +107,7 @@ final class InputSourceManager {
 
     private func koreanSource() -> TISInputSource? {
         let korean = selectableKeyboardSources().filter(Self.isKorean)
-        return korean.first { Self.id($0)?.hasPrefix("com.apple.inputmethod.Korean") == true } ?? korean.first
+        return korean.first { Self.id($0)?.hasPrefix(Self.koreanInputMethodID) == true } ?? korean.first
     }
 
     private func englishSource() -> TISInputSource? {
