@@ -4,8 +4,10 @@ import AppKit
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let inputSources = InputSourceManager()
     private let monitor = RightCommandMonitor()
+    private let keyRemapper = KeyRemapper()
     private let updater = Updater()
     private var statusItem: NSStatusItem!
+    private var keyRemapMenuItem: NSMenuItem!
     private var loginItemMenuItem: NSMenuItem!
     private var installUpdateMenuItem: NSMenuItem!
     private var installUpdateSeparator: NSMenuItem!
@@ -29,6 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         monitor.onTap = { [weak self] in self?.toggleInputSource() }
         startMonitoring()
+        keyRemapper.start()
         configureLoginItemOnFirstLaunch()
 
         updater.onChange = { [weak self] in self?.updateUpdateMenuItems() }
@@ -54,6 +57,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(toggleItem)
 
         menu.addItem(.separator())
+
+        keyRemapMenuItem = NSMenuItem(title: "FC660MBT: 오른쪽 Option을 Command로 사용", action: #selector(toggleKeyRemap), keyEquivalent: "")
+        keyRemapMenuItem.target = self
+        menu.addItem(keyRemapMenuItem)
 
         loginItemMenuItem = NSMenuItem(title: "로그인 시 자동 실행", action: #selector(toggleLoginItem), keyEquivalent: "")
         loginItemMenuItem.target = self
@@ -86,6 +93,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
+        keyRemapMenuItem.state = keyRemapper.isEnabled ? .on : .off
         loginItemMenuItem.state = LoginItem.isEnabled ? .on : .off
     }
 
@@ -138,6 +146,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard !SystemShortcut.hasPermission, !UserDefaults.standard.bool(forKey: key) else { return }
         UserDefaults.standard.set(true, forKey: key)
         SystemShortcut.requestPermission()
+    }
+
+    // MARK: - FC660MBT 키 변경
+
+    @objc private func toggleKeyRemap() {
+        keyRemapper.setEnabled(!keyRemapper.isEnabled)
     }
 
     // MARK: - 업데이트
